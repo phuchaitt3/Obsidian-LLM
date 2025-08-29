@@ -99,8 +99,8 @@ def read_file_content(file_path):
 if __name__ == '__main__':
     # --- CONFIGURATION ---
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-    # OBSIDIAN_FOLDER_PATH = os.getenv("OBSIDIAN_FOLDER_PATH")
-    OBSIDIAN_FOLDER_PATH = "D:\\1.git_projs\\Obsidian-LLM\\test"
+    OBSIDIAN_FOLDER_PATH = os.getenv("OBSIDIAN_FOLDER_PATH")
+    # OBSIDIAN_FOLDER_PATH = "D:\\1.git_projs\\Obsidian-LLM\\test"
     GEMINI_MODEL = os.getenv("GEMINI_MODEL")
 
     if GEMINI_API_KEY is None or OBSIDIAN_FOLDER_PATH is None or GEMINI_MODEL is None:
