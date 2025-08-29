@@ -76,6 +76,26 @@ def save_to_obsidian(content, folder_path, filename, mode='w'):
         print(f"An error occurred while writing to the file: {e}")
         return False
 
+def read_file_content(file_path):
+    """
+    Reads the content of a file.
+
+    Args:
+        file_path (str): The full path to the file.
+
+    Returns:
+        str: The content of the file, or None if an error occurs.
+    """
+    try:
+        with open(file_path, 'r', encoding='utf-8') as f:
+            return f.read()
+    except FileNotFoundError:
+        print(f"Error: File not found at {file_path}")
+        return None
+    except IOError as e:
+        print(f"An error occurred while reading the file: {e}")
+        return None
+
 if __name__ == '__main__':
     # --- CONFIGURATION ---
     GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
@@ -92,15 +112,39 @@ if __name__ == '__main__':
         user_topic = input("Enter the topic you want to learn about: ")
         if user_topic:
             markdown_filename = sanitize_filename(user_topic)
+            file_path = os.path.join(OBSIDIAN_FOLDER_PATH, markdown_filename)
+            
+            # This prompt is defined here to be available for reconstructing chat history if needed
             initial_prompt = f"Generate a concise summary of the must-know information about '{user_topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
             
             try:
-                # Start a chat session to maintain context
+                chat = None
+                initialization_successful = False
+                
                 with suppress_low_level_stderr():
-                    chat = model.start_chat(history=[])
-                    response = chat.send_message(initial_prompt)
+                    # Check if the file already exists
+                    if os.path.exists(file_path):
+                        print(f"File '{markdown_filename}' already exists. Loading content for context.")
+                        existing_content = read_file_content(file_path)
+                        if existing_content:
+                            # Recreate history to provide context to the new chat session
+                            history = [
+                                {'role': 'user', 'parts': [initial_prompt]},
+                                {'role': 'model', 'parts': [existing_content]}
+                            ]
+                            chat = model.start_chat(history=history)
+                            initialization_successful = True
+                    else:
+                        # File doesn't exist, so generate the initial summary
+                        print("Generating initial summary...")
+                        chat = model.start_chat(history=[])
+                        response = chat.send_message(initial_prompt)
+                        # Only proceed if the initial save is successful
+                        if save_to_obsidian(response.text, OBSIDIAN_FOLDER_PATH, markdown_filename):
+                            initialization_successful = True
 
-                if save_to_obsidian(response.text, OBSIDIAN_FOLDER_PATH, markdown_filename):
+                # Proceed to the follow-up conversation only if the chat was initialized successfully
+                if initialization_successful and chat:
                     print("\n--- You can now ask follow-up questions. ---")
                     print("Format: <number>. <copied text> - <your question>")
                     print("Press Enter with no text to exit.")
