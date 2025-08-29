@@ -2,8 +2,36 @@ import google.generativeai as genai
 import os
 import re
 from dotenv import load_dotenv
+import sys
+from contextlib import contextmanager
 
 load_dotenv()
+
+@contextmanager
+def suppress_low_level_stderr():
+    """
+    A context manager to temporarily suppress low-level C++ warnings
+    by redirecting the stderr file descriptor.
+    """
+    # This is the file descriptor for stderr (standard error)
+    stderr_fileno = sys.stderr.fileno()
+
+    # Save a copy of the original stderr file descriptor
+    original_stderr_fileno = os.dup(stderr_fileno)
+
+    # Open the null device, which discards anything written to it
+    devnull_fileno = os.open(os.devnull, os.O_WRONLY)
+
+    try:
+        # Redirect the stderr file descriptor to the null device
+        os.dup2(devnull_fileno, stderr_fileno)
+        yield
+    finally:
+        # Always restore the original stderr file descriptor, even if an error occurs
+        os.dup2(original_stderr_fileno, stderr_fileno)
+        # Close the file descriptors we opened
+        os.close(original_stderr_fileno)
+        os.close(devnull_fileno)
 
 def generate_must_know_info(topic, api_key):
     """
@@ -17,10 +45,11 @@ def generate_must_know_info(topic, api_key):
         str: The generated text from the Gemini API.
     """
     try:
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel(GEMINI_MODEL)
-        prompt = f"Generate a concise summary of the must-know information about '{topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
-        response = model.generate_content(prompt)
+        with suppress_low_level_stderr():
+            genai.configure(api_key=api_key)
+            model = genai.GenerativeModel(GEMINI_MODEL)
+            prompt = f"Generate a concise summary of the must-know information about '{topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
+            response = model.generate_content(prompt)
         return response.text
     except Exception as e:
         return f"An error occurred: {e}"
