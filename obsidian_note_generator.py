@@ -33,27 +33,6 @@ def suppress_low_level_stderr():
         os.close(original_stderr_fileno)
         os.close(devnull_fileno)
 
-def generate_must_know_info(topic, api_key):
-    """
-    Generates must-know information about a given topic using the Gemini API.
-
-    Args:
-        topic (str): The topic to generate information about.
-        api_key (str): Your Gemini API key.
-
-    Returns:
-        str: The generated text from the Gemini API.
-    """
-    try:
-        with suppress_low_level_stderr():
-            genai.configure(api_key=api_key)
-            model = genai.GenerativeModel(GEMINI_MODEL)
-            prompt = f"Generate a concise summary of the must-know information about '{topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
-            response = model.generate_content(prompt)
-        return response.text
-    except Exception as e:
-        return f"An error occurred: {e}"
-
 def sanitize_filename(topic):
     """
     Sanitizes the topic to create a valid filename.
@@ -67,29 +46,35 @@ def sanitize_filename(topic):
     # Remove invalid characters for filenames
     sanitized = re.sub(r'[\\/*?:"<>|]', "", topic)
     # Replace spaces with underscores
-    sanitized = sanitized.replace(" ", "_")
+    # sanitized = sanitized.replace(" ", "_")
     return f"{sanitized}.md"
 
-def save_to_obsidian(content, folder_path, filename):
+def save_to_obsidian(content, folder_path, filename, mode='w'):
     """
-    Saves the given content to a Markdown file in the specified folder.
+    Saves or appends content to a Markdown file in the specified folder.
 
     Args:
         content (str): The content to be saved.
         folder_path (str): The absolute path to the Obsidian folder.
         filename (str): The name of the Markdown file.
+        mode (str): 'w' for write (overwrite), 'a' for append.
     """
     if not os.path.isdir(folder_path):
         print(f"Error: The folder path '{folder_path}' does not exist.")
-        return
+        return False
 
     file_path = os.path.join(folder_path, filename)
     try:
-        with open(file_path, 'w', encoding='utf-8') as f:
+        with open(file_path, mode, encoding='utf-8') as f:
             f.write(content)
-        print(f"Successfully saved the information to: {file_path}")
+        if mode == 'w':
+            print(f"Successfully saved new note to: {file_path}")
+        else:
+            print(f"Successfully appended to: {file_path}")
+        return True
     except IOError as e:
         print(f"An error occurred while writing to the file: {e}")
+        return False
 
 if __name__ == '__main__':
     # --- CONFIGURATION ---
@@ -98,18 +83,70 @@ if __name__ == '__main__':
     OBSIDIAN_FOLDER_PATH = "D:\\1.git_projs\\Obsidian-LLM\\test"
     GEMINI_MODEL = os.getenv("GEMINI_MODEL")
 
-    if GEMINI_API_KEY is None or OBSIDIAN_FOLDER_PATH is None:
-        print("Please configure your GEMINI_API_KEY and OBSIDIAN_FOLDER_PATH in the script.")
+    if GEMINI_API_KEY is None or OBSIDIAN_FOLDER_PATH is None or GEMINI_MODEL is None:
+        print("Please configure .env.")
     else:
+        genai.configure(api_key=GEMINI_API_KEY)
+        model = genai.GenerativeModel(GEMINI_MODEL)
+
         user_topic = input("Enter the topic you want to learn about: ")
         if user_topic:
-            print(f"Generating information for '{user_topic}'...")
-            generated_info = generate_must_know_info(user_topic, GEMINI_API_KEY)
+            markdown_filename = sanitize_filename(user_topic)
+            initial_prompt = f"Generate a concise summary of the must-know information about '{user_topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
+            
+            try:
+                # Start a chat session to maintain context
+                with suppress_low_level_stderr():
+                    chat = model.start_chat(history=[])
+                    response = chat.send_message(initial_prompt)
 
-            if "An error occurred" not in generated_info:
-                markdown_filename = sanitize_filename(user_topic)
-                save_to_obsidian(generated_info, OBSIDIAN_FOLDER_PATH, markdown_filename)
-            else:
-                print(generated_info)
+                if save_to_obsidian(response.text, OBSIDIAN_FOLDER_PATH, markdown_filename):
+                    print("\n--- You can now ask follow-up questions. ---")
+                    print("Format: <number>. <copied text> - <your question>")
+                    print("Press Enter with no text to exit.")
+
+                    while True:
+                        follow_up_input = input("\n> ").strip()
+                        if not follow_up_input:
+                            print("Exiting conversation.")
+                            break
+
+                        # Parse the user's follow-up question
+                        match = re.match(r"(\d+)\.\s*(.*?)\s*(?:-\s*(.*))?$", follow_up_input)
+
+                        if not match:
+                            print("Invalid format. Please use: <number>. <copied text> - <your question>")
+                            continue
+
+                        counting_number = match.group(1)
+                        copied_text = match.group(2)
+                        question = match.group(3) if match.group(3) else "Explain this in more detail."
+
+
+                        # Construct a new prompt for the LLM
+                        follow_up_prompt = f"""
+                        The user is asking a follow-up question about a specific piece of text from our previous conversation.
+
+                        Original Text Snippet: "{copied_text}"
+                        User's Question: "{question}"
+
+                        Your tasks are:
+                        1.  Generate a short, descriptive heading (3-5 words) that summarizes the user's question. Do not include the number in the heading.
+                        2.  Provide a clear and detailed answer to the user's question based on the provided text snippet.
+                        3.  Format your entire output as follows, with no other text before or after:
+
+                        # [{counting_number}] <Generated Heading>
+                        <Your detailed answer here>
+                        """
+
+                        print("Generating response...")
+                        response = chat.send_message(follow_up_prompt)
+                        formatted_answer = f"\n\n{response.text}"
+
+                        # Append the answer to the markdown file
+                        save_to_obsidian(formatted_answer, OBSIDIAN_FOLDER_PATH, markdown_filename, mode='a')
+
+            except Exception as e:
+                print(f"An error occurred: {e}")
         else:
             print("No topic entered. Exiting.")
