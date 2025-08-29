@@ -146,8 +146,10 @@ if __name__ == '__main__':
                 # Proceed to the follow-up conversation only if the chat was initialized successfully
                 if initialization_successful and chat:
                     print("\n--- You can now ask follow-up questions. ---")
-                    print("Format: <number>. <copied text> - <your question>")
-                    print("Press Enter with no text to exit.")
+                    print("\nTwo ways to ask:")
+                    print("1. For specific text: <number>. <copied text> => <your question>")
+                    print("2. For a general topic question: Just type your question.")
+                    print("\nPress Enter with no text to exit.")
 
                     while True:
                         follow_up_input = input("\n> ").strip()
@@ -155,33 +157,45 @@ if __name__ == '__main__':
                             print("Exiting conversation.")
                             break
 
-                        # Parse the user's follow-up question
-                        match = re.match(r"(\d+)\.\s*(.*?)\s*(?:-\s*(.*))?$", follow_up_input)
+                        # Mode 1: Specific question about a piece of text
+                        specific_match = re.match(r"(\d+)\.\s*(.*?)\s*=>\s*(.*)$", follow_up_input)
+                        
+                        if specific_match:
+                            counting_number = specific_match.group(1)
+                            copied_text = specific_match.group(2).strip()
+                            question = specific_match.group(3).strip() if specific_match.group(3) else "Explain this in more detail."
+                            
+                            follow_up_prompt = f"""
+                            The user is asking for more detail on a specific text snippet from our conversation.
 
-                        if not match:
-                            print("Invalid format. Please use: <number>. <copied text> - <your question>")
-                            continue
+                            Original Text Snippet: "{copied_text}"
+                            User's Question: "{question}"
 
-                        counting_number = match.group(1)
-                        copied_text = match.group(2)
-                        question = match.group(3) if match.group(3) else "Explain this in more detail."
+                            Your tasks:
+                            1. Generate a short, descriptive heading (3-5 words) that summarizes the user's question.
+                            2. Provide a clear and detailed answer.
+                            3. Format your entire output as follows:
 
+                            # [{counting_number}] <Generated Heading>
+                            <Your detailed answer here>
+                            """
+                        else:
+                            # Mode 2: General question about the topic
+                            question = follow_up_input
+                            
+                            follow_up_prompt = f"""
+                            The user is asking a follow-up question about the main topic ({user_topic}).
 
-                        # Construct a new prompt for the LLM
-                        follow_up_prompt = f"""
-                        The user is asking a follow-up question about a specific piece of text from our previous conversation.
+                            User's Question: "{question}"
 
-                        Original Text Snippet: "{copied_text}"
-                        User's Question: "{question}"
+                            Your tasks:
+                            1. Generate a short, descriptive heading (3-5 words) that summarizes the question.
+                            2. Provide a clear and detailed answer to the user's question.
+                            3. Format the output as a new section with a Markdown heading, like this:
 
-                        Your tasks are:
-                        1.  Generate a short, descriptive heading (3-5 words) that summarizes the user's question. Do not include the number in the heading.
-                        2.  Provide a clear and detailed answer to the user's question based on the provided text snippet.
-                        3.  Format your entire output as follows, with no other text before or after:
-
-                        # [{counting_number}] <Generated Heading>
-                        <Your detailed answer here>
-                        """
+                            # <Generated Heading>
+                            <Your detailed answer here>
+                            """
 
                         print("Generating response...")
                         response = chat.send_message(follow_up_prompt)
