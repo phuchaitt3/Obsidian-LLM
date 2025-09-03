@@ -115,8 +115,14 @@ if __name__ == '__main__':
             file_path = os.path.join(OBSIDIAN_FOLDER_PATH, markdown_filename)
             
             # This prompt is defined here to be available for reconstructing chat history if needed
-            initial_prompt = f"Generate a concise summary of the must-know information about '{user_topic}'. Structure the output in Markdown format. Use bold text for section titles instead of standard headings (for example, use **Key Features** instead of ## Key Features). Within your explanations, please highlight any particularly important points or key terms by making them *italic*. When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points would be \"@@ Text\", even lower would be \"@@@ Text\" and so on."
-            
+            initial_prompt = f"""Generate a concise summary of the must-know information about '{user_topic}'. 
+            Structure the output in Markdown format. Use bold text for section titles instead of standard headings 
+            (for example, use **Key Features** instead of ## Key Features). Within your explanations, 
+            please highlight any particularly important points or key terms by making them *italic*. 
+            """
+            # When bullet points are needed, please use \"@ Text\" instead of \"*   Text\", lower-level bullet points 
+            # would be \"@@ Text\", even lower would be \"@@@ Text\" and so on.
+
             try:
                 chat = None
                 initialization_successful = False
